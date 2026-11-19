@@ -118,6 +118,16 @@ const uploadCourseMaterial = async (file, courseId, uploadedBy, materialData) =>
 };
 
 /**
+ * Extract numeric value from folder/title for natural sorting
+ * E.g., "Session 5" -> 5, "Folder 10" -> 10
+ */
+const extractNumericValue = (text) => {
+  if (!text) return 0;
+  const match = text.match(/\d+/);
+  return match ? parseInt(match[0], 10) : 0;
+};
+
+/**
  * Get course materials for a specific course
  */
 const getCourseMaterials = async (courseId, userId, userRole) => {
@@ -139,10 +149,42 @@ const getCourseMaterials = async (courseId, userId, userRole) => {
     params.push(userId);
   }
 
-  sql += ` ORDER BY cm.created_at DESC`;
+  // Order by folder path and title (will be sorted naturally on the server)
+  sql += ` ORDER BY cm.folder_path NULLS FIRST, cm.title`;
 
   const result = await query(sql, params);
-  return result.rows;
+  
+  // Apply natural sorting (numeric-aware) for better folder/file ordering
+  const sortedRows = result.rows.sort((a, b) => {
+    // First, sort by folder_path
+    const folderA = a.folder_path || '';
+    const folderB = b.folder_path || '';
+    
+    if (folderA !== folderB) {
+      // Extract numeric values from folder names for natural sorting
+      const numA = extractNumericValue(folderA);
+      const numB = extractNumericValue(folderB);
+      
+      if (numA !== numB) {
+        return numA - numB;
+      }
+      // If numeric values are same, fall back to string comparison
+      return folderA.localeCompare(folderB);
+    }
+    
+    // If folders are the same, sort by title numerically
+    const titleNumA = extractNumericValue(a.title);
+    const titleNumB = extractNumericValue(b.title);
+    
+    if (titleNumA !== titleNumB) {
+      return titleNumA - titleNumB;
+    }
+    
+    // Fall back to title string comparison
+    return a.title.localeCompare(b.title);
+  });
+  
+  return sortedRows;
 };
 
 /**
