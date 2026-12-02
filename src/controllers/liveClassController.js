@@ -10,7 +10,32 @@ const {
   findCoursesWithLiveClassesByStudent,
   findAllLiveClassesForAdmin,
 } = require('../services/liveClassService');
-const { notifyStudentsAboutLiveClass } = require('../services/notificationService');
+const { notifyStudentsAboutLiveClass, notifyStudentsInCourse } = require('../services/notificationService');
+
+const formatClassTime = (date) =>
+  new Date(date).toLocaleString('en-US', {
+    weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
+    hour: 'numeric', minute: '2-digit', hour12: true,
+    timeZone: process.env.CLASS_TIMEZONE || 'Asia/Kolkata', timeZoneName: 'short',
+  });
+
+// Notify enrolled students (in-app notification + socket event). Never throws.
+const notifyCourseStudents = async ({ courseId, title, message, event, payload }) => {
+  try {
+    await notifyStudentsInCourse({ courseId, title, message });
+  } catch (err) {
+    console.error('Failed to create live class notifications:', err);
+  }
+  if (global.io) {
+    try {
+      const { findStudentsByCourse } = require('../services/enrollmentService');
+      const studentIds = await findStudentsByCourse(courseId);
+      studentIds.forEach((studentId) => global.io.to(`user-${studentId}`).emit(event, payload));
+    } catch (err) {
+      console.error(`Failed to emit ${event}:`, err);
+    }
+  }
+};
 
 const getLiveClasses = async (req, res, next) => {
   try {
@@ -22,7 +47,9 @@ const getLiveClasses = async (req, res, next) => {
 
     // If course_id is provided, get classes for that course
     if (req.query.course_id) {
-      const classes = await findLiveClassesByCourse(req.query.course_id);
+      const classes = await findLiveClassesByCourse(req.query.course_id, {
+        excludeCancelled: req.user.role === 'student',
+      });
       return res.json({ liveClasses: classes });
     }
 
@@ -168,6 +195,10 @@ const updateLiveClass = async (req, res, next) => {
       return res.status(403).json({ error: 'You can only update classes that you created' });
     }
 
+    if (liveClass.status === 'cancelled') {
+      return res.status(400).json({ error: 'This class has been cancelled and can no longer be changed' });
+    }
+
     // Validate Google Meet link if provided
     if (req.body.meet_link && !req.body.meet_link.includes('meet.google.com')) {
       return res.status(400).json({ error: 'Invalid Google Meet link' });
@@ -181,10 +212,81 @@ const updateLiveClass = async (req, res, next) => {
       }
     }
 
-    const updated = await updateLiveClassById(req.params.id, req.body);
+    // Rescheduling is only allowed before the class has started
+    const isReschedule =
+      req.body.scheduled_at &&
+      new Date(req.body.scheduled_at).getTime() !== new Date(liveClass.scheduled_at).getTime();
+    if (isReschedule && new Date(liveClass.scheduled_at) <= new Date()) {
+      return res.status(400).json({ error: 'Classes that have already started cannot be rescheduled' });
+    }
+
+    // Status changes go through the dedicated cancel endpoint
+    const { status, ...changes } = req.body;
+    const updated = await updateLiveClassById(req.params.id, changes);
     res.json({
-      message: 'Live class updated successfully',
+      message: isReschedule ? 'Live class rescheduled successfully' : 'Live class updated successfully',
       liveClass: updated,
+    });
+
+    if (isReschedule) {
+      await notifyCourseStudents({
+        courseId: liveClass.course_id,
+        title: `Live Class Rescheduled: ${updated.title}`,
+        message: `"${updated.title}" has been moved from ${formatClassTime(liveClass.scheduled_at)} to ${formatClassTime(updated.scheduled_at)}.`,
+        event: 'live-class-updated',
+        payload: {
+          liveClassId: updated.id,
+          title: updated.title,
+          courseId: updated.course_id,
+          previousScheduledAt: liveClass.scheduled_at,
+          scheduledAt: updated.scheduled_at,
+          durationMinutes: updated.duration_minutes,
+          meetLink: updated.meet_link,
+        },
+      });
+    }
+  } catch (error) {
+    next(error);
+  }
+};
+
+const cancelLiveClass = async (req, res, next) => {
+  try {
+    const liveClass = await findLiveClassById(req.params.id);
+    if (!liveClass) {
+      return res.status(404).json({ error: 'Live class not found' });
+    }
+
+    if (req.user.role === 'instructor' && liveClass.created_by !== req.user.id) {
+      return res.status(403).json({ error: 'You can only cancel classes that you created' });
+    }
+
+    if (liveClass.status === 'cancelled') {
+      return res.status(400).json({ error: 'This class is already cancelled' });
+    }
+
+    const classEnd = new Date(liveClass.scheduled_at).getTime() + (liveClass.duration_minutes || 60) * 60000;
+    if (liveClass.status === 'completed' || classEnd < Date.now()) {
+      return res.status(400).json({ error: 'Completed classes cannot be cancelled' });
+    }
+
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : '';
+    const updated = await updateLiveClassById(req.params.id, { status: 'cancelled' });
+
+    res.json({ message: 'Live class cancelled successfully', liveClass: updated });
+
+    await notifyCourseStudents({
+      courseId: liveClass.course_id,
+      title: `Live Class Cancelled: ${liveClass.title}`,
+      message: `"${liveClass.title}" scheduled for ${formatClassTime(liveClass.scheduled_at)} has been cancelled.${reason ? ` Reason: ${reason}` : ''}`,
+      event: 'live-class-cancelled',
+      payload: {
+        liveClassId: liveClass.id,
+        title: liveClass.title,
+        courseId: liveClass.course_id,
+        scheduledAt: liveClass.scheduled_at,
+        reason,
+      },
     });
   } catch (error) {
     next(error);
@@ -240,6 +342,7 @@ module.exports = {
   getLiveClassById,
   createLiveClassController,
   updateLiveClass,
+  cancelLiveClass,
   deleteLiveClass,
   getCoursesWithLiveClasses,
 };

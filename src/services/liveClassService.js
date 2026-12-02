@@ -1,11 +1,11 @@
 const { query } = require('../config/database');
 
-const findLiveClassesByCourse = async (courseId) => {
+const findLiveClassesByCourse = async (courseId, { excludeCancelled = false } = {}) => {
   const result = await query(
     `SELECT lc.*, u.name AS created_by_name, u.email AS created_by_email
      FROM live_classes lc
      JOIN users u ON lc.created_by = u.id
-     WHERE lc.course_id = $1 
+     WHERE lc.course_id = $1 ${excludeCancelled ? "AND lc.status <> 'cancelled'" : ''}
      ORDER BY lc.scheduled_at ASC`,
     [courseId]
   );
@@ -199,7 +199,7 @@ const findCoursesWithLiveClassesByStudent = async (studentId) => {
               'instructor_name', u.name,
               'created_at', lc.created_at
             ) ORDER BY lc.scheduled_at ASC
-          ) FILTER (WHERE lc.id IS NOT NULL AND lc.scheduled_at > NOW()),
+          ) FILTER (WHERE lc.id IS NOT NULL AND lc.scheduled_at > NOW() AND lc.status = 'scheduled'),
           '[]'
         ) AS live_classes
       FROM enrollments e

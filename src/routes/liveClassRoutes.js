@@ -6,6 +6,7 @@ const {
   getLiveClassById, 
   createLiveClassController, 
   updateLiveClass, 
+  cancelLiveClass,
   deleteLiveClass,
   getCoursesWithLiveClasses 
 } = require('../controllers/liveClassController');
@@ -101,6 +102,7 @@ router.post('/schedule-for-student', authenticate, authorizeRoles('instructor', 
     next(error);
   }
 });
+router.patch('/:id/cancel', authenticate, authorizeRoles('instructor', 'admin'), cancelLiveClass);
 router.put('/:id', authenticate, authorizeRoles('instructor', 'admin'), updateLiveClass);
 router.delete('/:id', authenticate, authorizeRoles('instructor', 'admin'), deleteLiveClass);
 

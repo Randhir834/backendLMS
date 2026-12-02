@@ -76,8 +76,21 @@ const notifyStudentsAboutLiveClass = async ({ courseId, liveClassTitle, instruct
   return result.rows;
 };
 
+// Generic notification to all active students of a course (used for live class reschedule/cancel)
+const notifyStudentsInCourse = async ({ courseId, title, message, type = 'live_class' }) => {
+  const result = await query(
+    `INSERT INTO notifications (user_id, title, message, type)
+     SELECT e.user_id, $1, $2, $3
+     FROM enrollments e
+     WHERE e.course_id = $4 AND e.status = 'active'
+     RETURNING *`,
+    [title, message, type, courseId]
+  );
+  return result.rows;
+};
+
 module.exports = {
   findNotificationsByUser, findUnreadCount, createNotification,
   markAsRead, markAllAsRead, deleteNotification, notifyAllUsers, notifyUsersByRole,
-  notifyStudentsAboutLiveClass,
+  notifyStudentsAboutLiveClass, notifyStudentsInCourse,
 };
