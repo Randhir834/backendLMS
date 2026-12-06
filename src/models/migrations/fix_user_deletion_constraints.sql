@@ -52,18 +52,18 @@ ADD CONSTRAINT payments_user_id_fkey
 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
 
 -- Assignment submissions - CASCADE
-ALTER TABLE assignment_submissions 
+ALTER TABLE IF EXISTS assignment_submissions
 DROP CONSTRAINT IF EXISTS assignment_submissions_student_id_fkey;
 
-ALTER TABLE assignment_submissions 
+ALTER TABLE IF EXISTS assignment_submissions
 ADD CONSTRAINT assignment_submissions_student_id_fkey 
 FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE;
 
 -- Quiz attempts - CASCADE
-ALTER TABLE quiz_attempts 
+ALTER TABLE IF EXISTS quiz_attempts
 DROP CONSTRAINT IF EXISTS quiz_attempts_student_id_fkey;
 
-ALTER TABLE quiz_attempts 
+ALTER TABLE IF EXISTS quiz_attempts
 ADD CONSTRAINT quiz_attempts_student_id_fkey 
 FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE;
 
@@ -92,17 +92,17 @@ ADD CONSTRAINT course_instructors_instructor_id_fkey
 FOREIGN KEY (instructor_id) REFERENCES users(id) ON DELETE CASCADE;
 
 -- Attendance - CASCADE for student and instructor
-ALTER TABLE attendance 
+ALTER TABLE IF EXISTS attendance
 DROP CONSTRAINT IF EXISTS attendance_student_id_fkey;
 
-ALTER TABLE attendance 
+ALTER TABLE IF EXISTS attendance
 ADD CONSTRAINT attendance_student_id_fkey 
 FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE;
 
-ALTER TABLE attendance 
+ALTER TABLE IF EXISTS attendance
 DROP CONSTRAINT IF EXISTS attendance_instructor_id_fkey;
 
-ALTER TABLE attendance 
+ALTER TABLE IF EXISTS attendance
 ADD CONSTRAINT attendance_instructor_id_fkey 
 FOREIGN KEY (instructor_id) REFERENCES users(id) ON DELETE CASCADE;
 
@@ -174,17 +174,11 @@ BEGIN
     UNION ALL
     SELECT 'payments'::TEXT, COUNT(*)::BIGINT, 'DELETE (CASCADE)'::TEXT FROM payments WHERE user_id = user_id_param
     UNION ALL
-    SELECT 'assignment_submissions'::TEXT, COUNT(*)::BIGINT, 'DELETE (CASCADE)'::TEXT FROM assignment_submissions WHERE student_id = user_id_param
-    UNION ALL
-    SELECT 'quiz_attempts'::TEXT, COUNT(*)::BIGINT, 'DELETE (CASCADE)'::TEXT FROM quiz_attempts WHERE student_id = user_id_param
-    UNION ALL
     SELECT 'notifications'::TEXT, COUNT(*)::BIGINT, 'DELETE (CASCADE)'::TEXT FROM notifications WHERE user_id = user_id_param
     UNION ALL
     SELECT 'lesson_progress'::TEXT, COUNT(*)::BIGINT, 'DELETE (CASCADE)'::TEXT FROM lesson_progress WHERE student_id = user_id_param
     UNION ALL
     SELECT 'course_instructors'::TEXT, COUNT(*)::BIGINT, 'DELETE (CASCADE)'::TEXT FROM course_instructors WHERE instructor_id = user_id_param
-    UNION ALL
-    SELECT 'attendance'::TEXT, COUNT(*)::BIGINT, 'DELETE (CASCADE)'::TEXT FROM attendance WHERE student_id = user_id_param OR instructor_id = user_id_param
     UNION ALL
     SELECT 'course_material_access_logs'::TEXT, COUNT(*)::BIGINT, 'DELETE (CASCADE)'::TEXT FROM course_material_access_logs WHERE user_id = user_id_param
     UNION ALL

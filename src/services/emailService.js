@@ -84,7 +84,7 @@ async function sendEmail({ to, subject, html, text }) {
   }
 
   // No email service available
-  console.log('⚠️  No email service configured - OTP will be logged to console only');
+  console.log('⚠️  No email service configured');
   return { sent: false, reason: 'no_email_service_configured' };
 }
 

@@ -262,7 +262,7 @@ const getSecureFileUrl = async (filePath, expiresIn = 1800) => {
   // Check if it's a local file path (starts with uploads/)
   if (filePath.startsWith('uploads/')) {
     // Local file - return the local URL
-    return getLocalFileUrl(filePath);
+    return getLocalFileUrl(filePath, expiresIn);
   }
 
   // Otherwise, it's a Supabase file - try to get signed URL

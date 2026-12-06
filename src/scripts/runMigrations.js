@@ -9,6 +9,25 @@ const { pool } = require('../config/database');
 const modelsDir = path.join(__dirname, '..', 'models');
 const migrationsDir = path.join(modelsDir, 'migrations');
 
+// The retired scheduler and destructive cleanup scripts are historical.
+const retiredBase = new Set([
+  '26_instructor_availability_slots.sql',
+  '27_slot_registrations.sql',
+]);
+const retiredMigrations = new Set([
+  'add_one_slot_per_day_global.sql',
+  'add_slot_date.sql',
+  'add_submission_history.sql',
+  'add_search_indexes.sql',
+  'drop_attendance_table.sql',
+  'remove_all_unused_tables.sql',
+  'remove_quizzes_and_assignments.sql',
+  'remove_slot_system.sql',
+  'replace_day_constraint_with_time_constraint.sql',
+  'update_slot_registration_constraint.sql',
+  'update_to_one_on_one_slots.sql',
+]);
+
 // Calculate checksum for a file
 function calculateChecksum(content) {
   return crypto.createHash('sha256').update(content).digest('hex');
@@ -37,6 +56,13 @@ async function runMigrations() {
   try {
     console.log('🚀 Starting database migrations...\n');
 
+    const existing = await client.query(
+      "SELECT 1 FROM pg_tables WHERE schemaname = current_schema() LIMIT 1",
+    );
+    if (existing.rowCount) {
+      throw new Error('Bootstrap requires an empty database. Use reviewed, incremental SQL for an existing deployment.');
+    }
+
     // Step 1: Ensure migration_history table exists
     console.log('📋 Checking migration history table...');
     const migrationHistoryPath = path.join(modelsDir, '00_migration_history.sql');
@@ -49,7 +75,7 @@ async function runMigrations() {
     // Step 2: Run base model files (01-17)
     console.log('📦 Running base schema files...');
     const baseFiles = fs.readdirSync(modelsDir)
-      .filter(f => f.endsWith('.sql') && f.match(/^\d{2}_/))
+      .filter(f => f.endsWith('.sql') && f.match(/^\d{2}_/) && !retiredBase.has(f))
       .sort();
 
     for (const file of baseFiles) {
@@ -89,7 +115,7 @@ async function runMigrations() {
     // Step 3: Run migration files in migrations/ directory
     if (fs.existsSync(migrationsDir)) {
       const migrationFiles = fs.readdirSync(migrationsDir)
-        .filter(f => f.endsWith('.sql'))
+        .filter(f => f.endsWith('.sql') && !retiredMigrations.has(f))
         .sort();
 
       if (migrationFiles.length === 0) {

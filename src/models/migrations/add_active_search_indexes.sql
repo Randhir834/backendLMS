@@ -1,0 +1,17 @@
+CREATE INDEX IF NOT EXISTS idx_courses_title_lower ON courses(LOWER(title));
+CREATE INDEX IF NOT EXISTS idx_courses_description_lower ON courses(LOWER(description));
+CREATE INDEX IF NOT EXISTS idx_courses_status ON courses(status);
+CREATE INDEX IF NOT EXISTS idx_lessons_title_lower ON lessons(LOWER(title));
+CREATE INDEX IF NOT EXISTS idx_lessons_description_lower ON lessons(LOWER(description));
+CREATE INDEX IF NOT EXISTS idx_live_classes_title_lower ON live_classes(LOWER(title));
+CREATE INDEX IF NOT EXISTS idx_live_classes_description_lower ON live_classes(LOWER(description));
+CREATE INDEX IF NOT EXISTS idx_categories_name_lower ON categories(LOWER(name));
+CREATE INDEX IF NOT EXISTS idx_categories_description_lower ON categories(LOWER(description));
+CREATE INDEX IF NOT EXISTS idx_users_name_lower ON users(LOWER(name));
+CREATE INDEX IF NOT EXISTS idx_users_email_lower ON users(LOWER(email));
+CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
+CREATE INDEX IF NOT EXISTS idx_courses_status_category ON courses(status, category_id);
+CREATE INDEX IF NOT EXISTS idx_course_instructors_lookup ON course_instructors(course_id, instructor_id);
+CREATE INDEX IF NOT EXISTS idx_sections_course_id ON sections(course_id);
+CREATE INDEX IF NOT EXISTS idx_lessons_section_id ON lessons(section_id);
+CREATE INDEX IF NOT EXISTS idx_live_classes_course_id ON live_classes(course_id);

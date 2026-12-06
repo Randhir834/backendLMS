@@ -1,7 +1,7 @@
 const cors = require('cors');
 
 const parseOrigins = () => {
-  const raw = process.env.CORS_ORIGIN || 'http://localhost:3000,http://localhost:3001,http://localhost:3002';
+  const raw = process.env.CORS_ORIGIN || process.env.APP_ORIGIN || 'http://localhost:3000,http://localhost:3001,http://localhost:3002';
   return raw
     .split(',')
     .map((s) => s.trim())
@@ -26,8 +26,7 @@ const corsOptions = {
     console.warn(`[cors] Request from unlisted origin: ${origin}`);
     console.warn(`[cors] Configured origins: ${allowedOrigins.join(', ')}`);
     
-    // Allow the request anyway (for development flexibility)
-    return callback(null, true);
+    return callback(null, false);
   },
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'X-Session-Token'],
