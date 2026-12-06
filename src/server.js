@@ -15,17 +15,14 @@ const { requestLogger } = require('./middleware/requestLogger');
 const { authenticate } = require('./middleware/auth');
 const { pool } = require('./config/database');
 const routes = require('./routes');
+const { createDataUpdates } = require('./services/dataUpdates');
 
 const app = express();
 const server = http.createServer(app);
 
 // Configure Socket.IO with CORS
 const io = socketIo(server, {
-  cors: {
-    origin: process.env.FRONTEND_URL || "http://localhost:3000",
-    methods: ["GET", "POST"],
-    credentials: true
-  }
+  cors: corsOptions
 });
 
 // Make io available globally for other modules
@@ -86,7 +83,7 @@ app.use('/uploads', express.static(path.join(__dirname, '../uploads'), {
   }
 }));
 
-app.use('/api', routes);
+app.use('/api', createDataUpdates(io), routes);
 
 app.get('/health', (req, res) => {
   res.json({

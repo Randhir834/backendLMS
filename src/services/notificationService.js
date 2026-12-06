@@ -1,4 +1,5 @@
 const { query } = require('../config/database');
+const { publishNotificationUpdates } = require('./dataUpdates');
 
 const findNotificationsByUser = async (userId) => {
   const result = await query(
@@ -73,6 +74,7 @@ const notifyStudentsAboutLiveClass = async ({ courseId, liveClassTitle, instruct
       courseId
     ]
   );
+  publishNotificationUpdates(result.rows);
   return result.rows;
 };
 
@@ -86,6 +88,7 @@ const notifyStudentsInCourse = async ({ courseId, title, message, type = 'live_c
      RETURNING *`,
     [title, message, type, courseId]
   );
+  publishNotificationUpdates(result.rows);
   return result.rows;
 };
 

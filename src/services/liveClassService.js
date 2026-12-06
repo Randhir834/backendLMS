@@ -1,5 +1,9 @@
 const { query } = require('../config/database');
 
+const availableLiveClass = `lc.status IN ('scheduled', 'ongoing')
+  AND COALESCE(lc.duration_minutes, 60) > 0
+  AND lc.scheduled_at + COALESCE(lc.duration_minutes, 60) * INTERVAL '1 minute' >= NOW()`;
+
 const findLiveClassesByCourse = async (courseId, { excludeCancelled = false } = {}) => {
   const result = await query(
     `SELECT lc.*, u.name AS created_by_name, u.email AS created_by_email
@@ -20,7 +24,7 @@ const findUpcomingLiveClasses = async (studentId) => {
        JOIN enrollments e ON lc.course_id = e.course_id
        JOIN courses c ON lc.course_id = c.id
        LEFT JOIN users u ON lc.created_by = u.id
-       WHERE e.user_id = $1 AND lc.scheduled_at > NOW() AND lc.status = 'scheduled'
+       WHERE e.user_id = $1 AND ${availableLiveClass}
        ORDER BY lc.scheduled_at ASC`,
       [studentId]
     );
@@ -199,7 +203,7 @@ const findCoursesWithLiveClassesByStudent = async (studentId) => {
               'instructor_name', u.name,
               'created_at', lc.created_at
             ) ORDER BY lc.scheduled_at ASC
-          ) FILTER (WHERE lc.id IS NOT NULL AND lc.scheduled_at > NOW() AND lc.status = 'scheduled'),
+          ) FILTER (WHERE lc.id IS NOT NULL AND ${availableLiveClass}),
           '[]'
         ) AS live_classes
       FROM enrollments e
