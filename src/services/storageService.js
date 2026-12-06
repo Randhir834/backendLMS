@@ -31,7 +31,7 @@ const upload = multer({
 });
 
 // Create uploads directory for local fallback
-const uploadsDir = process.env.UPLOADS_DIR || path.join(__dirname, '../../uploads');
+const uploadsDir = path.join(__dirname, '../../uploads');
 if (!fs.existsSync(uploadsDir)) {
   fs.mkdirSync(uploadsDir, { recursive: true });
 }
@@ -56,7 +56,7 @@ const uploadToSupabase = async (file, folder = 'general') => {
 
     fs.writeFileSync(filePath, file.buffer);
 
-    const backendUrl = process.env.UNIFIED_PLAYFIT === '1' ? (process.env.APP_ORIGIN || '') : (process.env.BACKEND_URL || 'http://localhost:5001');
+    const backendUrl = process.env.BACKEND_URL || 'http://localhost:5001';
     const publicUrl = `${backendUrl}/uploads/${fileName}`;
 
     return {
@@ -107,7 +107,7 @@ const uploadToSupabase = async (file, folder = 'general') => {
 
     fs.writeFileSync(filePath, file.buffer);
 
-    const backendUrl = process.env.UNIFIED_PLAYFIT === '1' ? (process.env.APP_ORIGIN || '') : (process.env.BACKEND_URL || 'http://localhost:5001');
+    const backendUrl = process.env.BACKEND_URL || 'http://localhost:5001';
     const publicUrl = `${backendUrl}/uploads/${fileName}`;
 
     return {

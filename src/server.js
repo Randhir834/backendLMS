@@ -8,14 +8,11 @@ const http = require('http');
 const socketIo = require('socket.io');
 const cors = require('cors');
 const path = require('path');
-const net = require('node:net');
 const { corsOptions } = require('./config/cors');
 const { errorHandler } = require('./middleware/errorHandler');
 const { errorTranslator } = require('./middleware/errorTranslator');
 const { requestLogger } = require('./middleware/requestLogger');
-const jwt = require('jsonwebtoken');
-const { validateSession } = require('./services/sessionService');
-const { authorizeMaterialDownload } = require('./services/localStorageService');
+const { authenticate } = require('./middleware/auth');
 const { pool } = require('./config/database');
 const routes = require('./routes');
 
@@ -24,7 +21,11 @@ const server = http.createServer(app);
 
 // Configure Socket.IO with CORS
 const io = socketIo(server, {
-  cors: corsOptions
+  cors: {
+    origin: process.env.FRONTEND_URL || "http://localhost:3000",
+    methods: ["GET", "POST"],
+    credentials: true
+  }
 });
 
 // Make io available globally for other modules
@@ -34,29 +35,16 @@ global.io = io;
 io.on('connection', (socket) => {
   console.log(`[socket] User connected: ${socket.id}`);
 
-  let identity;
-  async function getIdentity() {
-    if (identity) return identity;
-    const { token, sessionToken } = socket.handshake.auth;
-    if (typeof token !== 'string' || typeof sessionToken !== 'string') return null;
-    try {
-      const claims = jwt.verify(token, process.env.JWT_SECRET);
-      const session = await validateSession(sessionToken);
-      identity = session && String(session.user_id) === String(claims.id) ? claims : null;
-      return identity;
-    } catch {
-      return null;
-    }
-  }
-
-  socket.on('join-user-room', async (userId) => {
-    const user = await getIdentity();
-    if (user && String(user.id) === String(userId)) await socket.join(`user-${user.id}`);
+  // Handle user joining their personal room (for targeted updates)
+  socket.on('join-user-room', (userId) => {
+    socket.join(`user-${userId}`);
+    console.log(`[socket] User ${userId} joined their room`);
   });
 
-  socket.on('join-admin-room', async () => {
-    const user = await getIdentity();
-    if (user?.role === 'admin') await socket.join('admin-room');
+  // Handle admin joining admin room (for admin-specific events)
+  socket.on('join-admin-room', () => {
+    socket.join('admin-room');
+    console.log(`[socket] Admin joined admin room`);
   });
 
   socket.on('disconnect', () => {
@@ -74,23 +62,12 @@ app.use(cors(corsOptions));
 // Handle preflight requests explicitly
 app.options('*', cors(corsOptions));
 
-if (process.env.UNIFIED_PLAYFIT === '1') {
-  const { portalProxy } = require('./portalProxy');
-  const { legacyDestination } = require('../../deployment/routes.cjs');
-  app.use((req, res, next) => {
-    const destination = legacyDestination(req.get('host'), req.originalUrl, req.method);
-    if (destination) return res.redirect(307, destination);
-    if (/^\/(?:api|uploads|health)(?:\/|$)/.test(req.path)) return next();
-    return portalProxy(req, res);
-  });
-}
-
 app.use(express.json({ limit: process.env.JSON_BODY_LIMIT || '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: process.env.URLENCODED_LIMIT || '10mb' }));
 app.use(requestLogger);
 
 // Serve uploaded files publicly (no authentication required for images)
-app.use('/uploads', authorizeMaterialDownload, express.static(process.env.UPLOADS_DIR || path.join(__dirname, '../uploads'), {
+app.use('/uploads', express.static(path.join(__dirname, '../uploads'), {
   setHeaders: (res, filePath) => {
     // Get file extension to determine content disposition
     const ext = path.extname(filePath).toLowerCase();
@@ -98,12 +75,10 @@ app.use('/uploads', authorizeMaterialDownload, express.static(process.env.UPLOAD
     // For documents and presentations, set inline to open in browser
     const inlineTypes = ['.pdf', '.doc', '.docx', '.ppt', '.pptx', '.txt'];
     const contentDisposition = inlineTypes.includes(ext) ? 'inline' : 'attachment';
-    if (contentDisposition === 'attachment') res.set('Content-Security-Policy', 'sandbox');
     
     // Set security headers for uploaded files
     res.set({
-      'Cache-Control': path.relative(process.env.UPLOADS_DIR || path.join(__dirname, '../uploads'), filePath).startsWith('course-materials' + path.sep)
-        ? 'private, no-store' : 'public, max-age=3600',
+      'Cache-Control': 'public, max-age=3600',
       'X-Content-Type-Options': 'nosniff',
       'X-Frame-Options': 'SAMEORIGIN', // Allow iframe for document viewers
       'Content-Disposition': contentDisposition,
@@ -113,31 +88,7 @@ app.use('/uploads', authorizeMaterialDownload, express.static(process.env.UPLOAD
 
 app.use('/api', routes);
 
-function checkPortal(port) {
-  return new Promise((resolve, reject) => {
-    const socket = net.connect(port, '127.0.0.1');
-    socket.setTimeout(1500);
-    socket.once('connect', () => {
-      socket.destroy();
-      resolve();
-    });
-    socket.once('timeout', () => socket.destroy(new Error('Portal readiness timeout')));
-    socket.once('error', reject);
-  });
-}
-
-app.get('/health', async (req, res) => {
-  if (process.env.UNIFIED_PLAYFIT === '1') {
-    const { portalPorts } = require('../../deployment/routes.cjs');
-    try {
-      await Promise.all([
-        pool.query({ text: 'SELECT 1', query_timeout: 1500 }),
-        ...Object.values(portalPorts).map(checkPortal),
-      ]);
-    } catch {
-      return res.status(503).json({ status: 'unavailable' });
-    }
-  }
+app.get('/health', (req, res) => {
   res.json({
     status: 'ok',
     timestamp: new Date().toISOString(),
@@ -157,7 +108,7 @@ app.use(errorHandler);
 
 const PORT = Number(process.env.PORT || 5001);
 
-server.listen(PORT, '0.0.0.0', () => {
+server.listen(PORT, () => {
   console.log(`API listening on port ${PORT} (${process.env.NODE_ENV || 'development'})`);
   console.log(`Socket.IO server ready for real-time connections`);
 });

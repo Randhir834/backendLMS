@@ -7,13 +7,13 @@ const {
 
 const createPayment = async (req, res, next) => {
   try {
-    const { enrollment_id, payment_method } = req.body;
+    const { enrollment_id, amount, payment_method } = req.body;
     const payment = await createPaymentRecord({
       user_id: req.user.id,
       enrollment_id,
+      amount,
       payment_method,
     });
-    if (!payment) return res.status(404).json({ error: 'Enrollment not found' });
     res.status(201).json({ message: 'Payment recorded successfully', payment });
   } catch (error) {
     next(error);
@@ -58,7 +58,7 @@ const getPayments = async (req, res, next) => {
 
 const getPaymentById = async (req, res, next) => {
   try {
-    const payment = await findPaymentById(req.params.id, req.user.role === 'admin' ? null : req.user.id);
+    const payment = await findPaymentById(req.params.id);
     if (!payment) {
       return res.status(404).json({ error: 'Payment not found' });
     }

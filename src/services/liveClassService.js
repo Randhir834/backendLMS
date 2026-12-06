@@ -20,9 +20,7 @@ const findUpcomingLiveClasses = async (studentId) => {
        JOIN enrollments e ON lc.course_id = e.course_id
        JOIN courses c ON lc.course_id = c.id
        LEFT JOIN users u ON lc.created_by = u.id
-       WHERE e.user_id = $1 AND lc.status IN ('scheduled', 'ongoing')
-         AND lc.duration_minutes > 0
-         AND lc.scheduled_at + lc.duration_minutes * INTERVAL '1 minute' >= NOW()
+       WHERE e.user_id = $1 AND lc.scheduled_at > NOW() AND lc.status = 'scheduled'
        ORDER BY lc.scheduled_at ASC`,
       [studentId]
     );
@@ -201,9 +199,7 @@ const findCoursesWithLiveClassesByStudent = async (studentId) => {
               'instructor_name', u.name,
               'created_at', lc.created_at
             ) ORDER BY lc.scheduled_at ASC
-          ) FILTER (WHERE lc.id IS NOT NULL AND lc.status IN ('scheduled', 'ongoing')
-            AND lc.duration_minutes > 0
-            AND lc.scheduled_at + lc.duration_minutes * INTERVAL '1 minute' >= NOW()),
+          ) FILTER (WHERE lc.id IS NOT NULL AND lc.scheduled_at > NOW() AND lc.status = 'scheduled'),
           '[]'
         ) AS live_classes
       FROM enrollments e

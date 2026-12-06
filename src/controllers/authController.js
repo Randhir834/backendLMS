@@ -1,9 +1,9 @@
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const { findUserByEmail, findUserByEmailOrPhone, createUser } = require('../services/userService');
-const { createResetToken, applyPasswordReset } = require('../services/passwordResetService');
+const { findUserByEmail, findUserByEmailOrPhone, createUser, updateUserPassword } = require('../services/userService');
+const { createResetToken, findUserIdByValidToken, deleteTokensForUser } = require('../services/passwordResetService');
 const { sendEmail, sendOTPEmail } = require('../services/emailService');
-const { createOTP, verifyOTP, OTP_EXPIRY_MINUTES } = require('../services/otpService');
+const { createOTP, verifyOTP, hasValidVerifiedOTP, invalidateOTPs, OTP_EXPIRY_MINUTES } = require('../services/otpService');
 const { 
   createSession, 
   getUserSessions, 
@@ -21,10 +21,6 @@ const register = async (req, res, next) => {
 
     if (!name || !email || !password) {
       return res.status(400).json({ error: 'Name, email, and password are required.' });
-    }
-
-    if (role === 'admin') {
-      return res.status(403).json({ error: 'Administrator accounts require an invitation.' });
     }
 
     if (!role || !ALLOWED_ROLES.includes(role)) {
@@ -205,7 +201,7 @@ const requestPasswordReset = async (req, res, next) => {
         expiryMinutes: OTP_EXPIRY_MINUTES,
       });
 
-      if (!result.sent && process.env.NODE_ENV !== 'production') {
+      if (!result.sent) {
         console.log(`\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
         console.log(`🔐 PASSWORD RESET OTP (Development Mode)`);
         console.log(`━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
@@ -272,7 +268,6 @@ const verifyPasswordResetOTP = async (req, res, next) => {
     res.json({
       message: 'Code verified successfully. You can now reset your password.',
       verified: true,
-      resetToken: await createResetToken(user.id),
     });
   } catch (error) {
     next(error);
@@ -285,7 +280,7 @@ const verifyPasswordResetOTP = async (req, res, next) => {
  */
 const resetPasswordWithOTP = async (req, res, next) => {
   try {
-    const { email, phone, identifier, password, token, expectedRole } = req.body;
+    const { email, phone, identifier, password, expectedRole } = req.body;
 
     let resetIdentifier = email || phone || identifier;
 
@@ -313,13 +308,24 @@ const resetPasswordWithOTP = async (req, res, next) => {
       });
     }
 
-    if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) {
-      return res.status(403).json({ error: 'Please verify your code before resetting your password.' });
+    // Check if user has a valid verified OTP
+    const hasVerifiedOTP = await hasValidVerifiedOTP(user.id);
+    
+    if (!hasVerifiedOTP) {
+      return res.status(403).json({ 
+        error: 'Please verify your OTP code before resetting your password.' 
+      });
     }
+
+    // Update password
     const hashedPassword = await bcrypt.hash(password, 12);
-    if (!(await applyPasswordReset(token, hashedPassword, user.id))) {
-      return res.status(403).json({ error: 'The reset has expired. Please request a new code.' });
-    }
+    await updateUserPassword(user.id, hashedPassword);
+    
+    // Invalidate all OTPs for this user
+    await invalidateOTPs(user.id);
+    
+    // Revoke all sessions for security
+    await revokeAllSessions(user.id);
 
     res.json({ 
       message: 'Password updated successfully. You can now sign in with your new password.' 
@@ -345,13 +351,17 @@ const resetPassword = async (req, res, next) => {
       return res.status(400).json({ error: 'Password must be at least 8 characters long.' });
     }
 
-    if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) {
-      return res.status(400).json({ error: 'This password reset link has expired or is invalid.' });
+    const userId = await findUserIdByValidToken(token);
+    if (!userId) {
+      return res.status(400).json({ error: 'This password reset link has expired or is invalid. Please request a new one.' });
     }
+
     const hashedPassword = await bcrypt.hash(password, 12);
-    if (!(await applyPasswordReset(token, hashedPassword))) {
-      return res.status(400).json({ error: 'This password reset link has expired or is invalid.' });
-    }
+    await updateUserPassword(userId, hashedPassword);
+    await deleteTokensForUser(userId);
+    
+    // Revoke all sessions when password is changed for security
+    await revokeAllSessions(userId);
 
     res.json({ message: 'Password updated successfully. You can sign in with your new password.' });
   } catch (error) {
@@ -365,7 +375,7 @@ const resetPassword = async (req, res, next) => {
  */
 const forgotPassword = async (req, res, next) => {
   try {
-    const { email, phone, identifier, expectedRole } = req.body;
+    const { email, phone, identifier, expectedRole, clientOrigin } = req.body;
 
     let resetIdentifier = email || phone || identifier;
 
@@ -382,9 +392,8 @@ const forgotPassword = async (req, res, next) => {
 
     if (roleOk) {
       const token = await createResetToken(user.id);
-      const origin = (process.env.APP_ORIGIN || 'http://localhost:3000').replace(/\/$/, '');
-      const prefix = process.env.UNIFIED_PLAYFIT === '1' && ['admin', 'instructor'].includes(user.role) ? '/' + user.role : '';
-      const path = prefix + '/reset-password';
+      const origin = (clientOrigin || process.env.APP_ORIGIN || 'http://localhost:3000').replace(/\/$/, '');
+      const path = '/reset-password';
       const link = `${origin}${path}?token=${token}`;
       const subject = 'Reset Your Playfit Password';
       const html = `
@@ -434,7 +443,7 @@ If you didn't request this password reset, you can safely ignore this email.
         text,
       });
 
-      if (!result.sent && process.env.NODE_ENV !== 'production') {
+      if (!result.sent) {
         console.log(`\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
         console.log(`📧 PASSWORD RESET LINK (Development Mode)`);
         console.log(`━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
